@@ -1,0 +1,12 @@
+    labels:
+      homepage.group: AI
+      homepage.name: ROCm Baseline
+      homepage.icon: ollama
+      homepage.href: http://localhost:${ROCM_PORT:-8080}/v1/models
+      homepage.description: ROCm llama.cpp baseline (Qwen3-Coder-30B-A3B Q4_K_M)
+    labels:
+      homepage.group: AI
+      homepage.name: libstrix Qwen3.6
+      homepage.icon: vllm
+      homepage.href: http://localhost:${LIBSTRIX_PORT:-8000}/v1/models
+      homepage.description: libstrix vLLM (Qwen3.6-35B-A3B-FP8)
