@@ -1,0 +1,8 @@
+services:
+  rocm-baseline:
+    ports:
+      - "127.0.0.1:${ROCM_PORT:-8080}:8080"
+
+  libstrix-qwen36:
+    ports:
+      - "127.0.0.1:${LIBSTRIX_PORT:-8000}:8000"

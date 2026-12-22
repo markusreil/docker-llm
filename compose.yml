@@ -1,12 +1,105 @@
+# Conventions: docker-compose-guidelines.md (docker-compose skill)
+name: ${COMPOSE_PROJECT_NAME:-llm-local}
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  rocm-baseline:
+    <<: *defaults
+    image: kyuz0/amd-strix-halo-toolboxes:rocm-10.0-strix-llama
+    # Model file is a read-only bind mount (exception register in README).
+    volumes:
+      - ${MODELS_DIR:-/srv/llm/models}:/models:ro
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - video
+      - render
+    entrypoint: ["/usr/local/bin/llama-server"]
+    command: >
+      -m /models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+      --host 0.0.0.0 --port 8080
+      -ngl 99 -c 8192 -fa on
+      -b 4096 -ub 2048
+      --metrics
+    environment:
+      - HSA_ENABLE_SDMA=0
+    # No healthcheck binary in image; probe host-side (see README).
+    healthcheck:
+      disable: true
     labels:
       homepage.group: AI
       homepage.name: ROCm Baseline
       homepage.icon: ollama
       homepage.href: http://localhost:${ROCM_PORT:-8080}/v1/models
       homepage.description: ROCm llama.cpp baseline (Qwen3-Coder-30B-A3B Q4_K_M)
+
+  libstrix-qwen36:
+    <<: *defaults
+    image: ghcr.io/asf0/strix-vllm@sha256:8be654dfb9e8f761a03c534d53c64db4bfa3070daf29154eaa7b5f952dabd270
+    volumes:
+      - ${MODELS_DIR:-/srv/llm/models}:/models:rw
+      - ${CACHE_DIR:-/srv/llm/cache}:/cache
+      - /dev/accel:/dev/accel
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    device_cgroup_rules:
+      - "c 261:* rmw"
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    ipc: host
+    security_opt:
+      - "seccomp:unconfined"
+    environment:
+      MTP: "2"
+      REPLAYSSM: "1"
+      HF_REPO: Qwen/Qwen3.6-35B-A3B-FP8
+      STRIX_MIN_AVAIL_GB: "0"
+      STRIX_MIN_GPU_FREE_GB: "0"
+      GPU_UTIL: "0.7"
+      MAX_MODEL_LEN: "8192"
+      MAX_BATCHED_TOKENS: "4096"
+      MAX_NUM_SEQS: "1"
+      NCCL_P2P_DISABLE: "1"
+      HSA_TOOLS_DISABLE_REGISTER: "1"
+      HSA_ENABLE_SDMA: "0"
+      VLLM_ROCM_USE_AITER: "0"
+      SAFETENSORS_FAST_GPU: "0"
+      VLLM_LOGGING_LEVEL: "INFO"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      STRIX_PREFETCH: "1"
+      STRIX_DISABLE: "npu"
     labels:
       homepage.group: AI
       homepage.name: libstrix Qwen3.6
       homepage.icon: vllm
       homepage.href: http://localhost:${LIBSTRIX_PORT:-8000}/v1/models
       homepage.description: libstrix vLLM (Qwen3.6-35B-A3B-FP8)
+    command:
+      - /models/Qwen3.6-35B-A3B-FP8
+      - --trust-remote-code
+      - --mm-encoder-attn-backend=TRITON_ATTN
+      - --attention-backend=TRITON_ATTN
+      - --kv-cache-dtype=fp8
+      - --gpu-memory-utilization=0.7
+      - --max-model-len=8192
+      - --max-num-batched-tokens=4096
+      - --max-num-seqs=1
+      - --enforce-eager
+      - --disable-custom-all-reduce
+      - --enable-auto-tool-choice
+      - --tool-call-parser=qwen3_coder
+      - --reasoning-parser=qwen3
+      - --enable-per-request-metrics
+      - --enable-prompt-tokens-details
+    healthcheck:
+      disable: true

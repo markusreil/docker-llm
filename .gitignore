@@ -1,0 +1,5 @@
+.env
+test/out/
+test/.venv/
+EOF
+echo done
