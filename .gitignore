@@ -1,3 +1,5 @@
 .env
 test/out/
 test/.venv/
+.omp/config.yml
+.omp/config.yml.lock
