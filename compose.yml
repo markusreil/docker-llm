@@ -1,4 +1,7 @@
 # Conventions: docker-compose-guidelines.md (docker-compose skill)
+#
+# Ingress uses the shared caddy-docker-proxy cluster over the external
+# web-proxy network. Dashboard visibility uses independent homepage.* labels.
 name: ${COMPOSE_PROJECT_NAME:-llm-local}
 
 x-defaults: &defaults
@@ -9,8 +12,14 @@ x-defaults: &defaults
       max-size: "10m"
       max-file: "3"
 
+x-hosts:
+  qwen3-coder: &host-qwen3-coder qwen3-coder-30b-a3b.${BASE_DOMAIN:?BASE_DOMAIN is required (see env.example)}
+  qwen3-coder-url: &url-qwen3-coder https://qwen3-coder-30b-a3b.${BASE_DOMAIN:?BASE_DOMAIN is required (see env.example)}/v1/models
+  qwen3-6: &host-qwen3-6 qwen3-6-35b-a3b.${BASE_DOMAIN:?BASE_DOMAIN is required (see env.example)}
+  qwen3-6-url: &url-qwen3-6 https://qwen3-6-35b-a3b.${BASE_DOMAIN:?BASE_DOMAIN is required (see env.example)}/v1/models
+
 services:
-  rocm-baseline:
+  qwen3-coder-30b-a3b:
     <<: *defaults
     image: kyuz0/amd-strix-halo-toolboxes:rocm-10.0-strix-llama
     # Model file is a read-only bind mount (exception register in README).
@@ -30,18 +39,29 @@ services:
       -b 4096 -ub 2048
       --metrics
     environment:
-      - HSA_ENABLE_SDMA=0
+      HSA_ENABLE_SDMA: "0"
+      TZ: ${TZ:-UTC}
+    networks:
+      - web-proxy
+    expose:
+      - "8080"
     # No healthcheck binary in image; probe host-side (see README).
     healthcheck:
       disable: true
     labels:
+      # caddy-docker-proxy ingress contract (external caddy stack).
+      caddy: *host-qwen3-coder
+      caddy.tls: ${LLM_LOCAL_CADDY_TLS:-internal}
+      caddy.reverse_proxy: "{{upstreams 8080}}"
+      caddy_ingress_network: ${WEB_PROXY_NETWORK:-web-proxy}
+      # Homepage dashboard opt-in, independent of ingress.
       homepage.group: AI
-      homepage.name: ROCm Baseline
-      homepage.icon: ollama
-      homepage.href: http://localhost:${ROCM_PORT:-8080}/v1/models
-      homepage.description: ROCm llama.cpp baseline (Qwen3-Coder-30B-A3B Q4_K_M)
+      homepage.name: Qwen3-Coder-30B-A3B
+      homepage.icon: qwen
+      homepage.href: *url-qwen3-coder
+      homepage.description: ROCm llama.cpp (Qwen3-Coder-30B-A3B-Instruct Q4_K_M)
 
-  libstrix-qwen36:
+  qwen3-6-35b-a3b:
     <<: *defaults
     image: ghcr.io/asf0/strix-vllm@sha256:8be654dfb9e8f761a03c534d53c64db4bfa3070daf29154eaa7b5f952dabd270
     volumes:
@@ -78,12 +98,11 @@ services:
       PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
       STRIX_PREFETCH: "1"
       STRIX_DISABLE: "npu"
-    labels:
-      homepage.group: AI
-      homepage.name: libstrix Qwen3.6
-      homepage.icon: vllm
-      homepage.href: http://localhost:${LIBSTRIX_PORT:-8000}/v1/models
-      homepage.description: libstrix vLLM (Qwen3.6-35B-A3B-FP8)
+      TZ: ${TZ:-UTC}
+    networks:
+      - web-proxy
+    expose:
+      - "8000"
     command:
       - /models/Qwen3.6-35B-A3B-FP8
       - --trust-remote-code
@@ -103,3 +122,21 @@ services:
       - --enable-prompt-tokens-details
     healthcheck:
       disable: true
+    labels:
+      # caddy-docker-proxy ingress contract (external caddy stack).
+      caddy: *host-qwen3-6
+      caddy.tls: ${LLM_LOCAL_CADDY_TLS:-internal}
+      caddy.reverse_proxy: "{{upstreams 8000}}"
+      caddy_ingress_network: ${WEB_PROXY_NETWORK:-web-proxy}
+      # Homepage dashboard opt-in, independent of ingress.
+      homepage.group: AI
+      homepage.name: Qwen3.6-35B-A3B
+      homepage.icon: qwen
+      homepage.href: *url-qwen3-6
+      homepage.description: libstrix vLLM (Qwen3.6-35B-A3B-FP8)
+
+networks:
+  # Owned by the caddy stack; must already exist.
+  web-proxy:
+    external: true
+    name: ${WEB_PROXY_NETWORK:-web-proxy}
